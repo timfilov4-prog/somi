@@ -2,6 +2,7 @@ import os
 import gc
 import torch
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from tokenizers import Tokenizer
 from huggingface_hub import hf_hub_download
@@ -16,6 +17,16 @@ SYSTEM_PROMPT = "Ты дружелюбный и полезный ИИ-помощ
 torch.set_num_threads(1)
 
 app = FastAPI()
+
+# --- CORS: разрешаем сайту стучаться с браузера ---
+# "*" — разрешить с любого домена. Если знаешь конкретный домен сайта,
+# замени на список вида ["https://твой-сайт.com"] — так безопаснее.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 # --- скачиваем веса с Hugging Face при старте контейнера ---
 model_path = hf_hub_download(repo_id=REPO_ID, filename="model.pt")
