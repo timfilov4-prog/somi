@@ -1,5 +1,7 @@
 import os
 import gc
+import json
+import datetime
 import torch
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -75,6 +77,25 @@ sys_ids = (
 # история чата в памяти процесса, по session_id. Сбрасывается при рестарте/сне Render.
 sessions: dict[str, list] = {}
 
+# --- логирование диалогов ---
+# ВАЖНО: это файл на диске контейнера. Он переживёт сон free-тира,
+# но стирается при каждом новом деплое (git push -> редеплой стартует
+# контейнер с чистого листа). Для долгосрочного хранения логи надо
+# периодически куда-то выгружать (например, в приватный датасет на HF) —
+# спроси, если понадобится, добавлю.
+LOG_PATH = "dialogs.jsonl"
+
+
+def log_turn(session_id: str, message: str, reply: str):
+    entry = {
+        "ts": datetime.datetime.utcnow().isoformat() + "Z",
+        "session_id": session_id,
+        "message": message,
+        "reply": reply,
+    }
+    with open(LOG_PATH, "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
 
 class ChatIn(BaseModel):
     message: str
@@ -114,4 +135,17 @@ def chat(body: ChatIn):
     turns.append((user_ids, out + [END_ID]))
     sessions[body.session_id] = turns
 
+    log_turn(body.session_id, body.message, reply)
+
     return ChatOut(reply=reply)
+
+
+@app.get("/logs")
+def get_logs(limit: int = 200):
+    if not os.path.exists(LOG_PATH):
+        return {"entries": []}
+
+    with open(LOG_PATH, encoding="utf-8") as f:
+        lines = f.readlines()[-limit:]
+
+    return {"entries": [json.loads(line) for line in lines]}
