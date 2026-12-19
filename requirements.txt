@@ -2,6 +2,6 @@
 fastapi
 uvicorn[standard]
 torch
-tokenizers
+tokenizers<1.0.0
 huggingface_hub
 pydantic
