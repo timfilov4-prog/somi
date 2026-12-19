@@ -3,5 +3,6 @@ fastapi
 uvicorn[standard]
 torch
 tokenizers<1.0.0
+numpy
 huggingface_hub
 pydantic
