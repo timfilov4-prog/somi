@@ -1,15 +1,19 @@
 import os
+import gc
 import torch
 from fastapi import FastAPI
 from pydantic import BaseModel
 from tokenizers import Tokenizer
 from huggingface_hub import hf_hub_download
 
-from model import Cfg, GPT, generate
+from model import Cfg, GPT, generate, rope_cache
 
 REPO_ID = "Aman8668643/Somi"
 TEMP, TOP_K, MAX_NEW, REP = 0.7, 40, 120, 1.15
 SYSTEM_PROMPT = "Ты дружелюбный и полезный ИИ-помощник."
+
+# меньше потоков — меньше памяти на thread-pool'ы BLAS, на free-тире это заметно
+torch.set_num_threads(1)
 
 app = FastAPI()
 
@@ -21,10 +25,31 @@ tok = Tokenizer.from_file(tok_path)
 USER_ID, ASSIST_ID, END_ID = [tok.token_to_id(t) for t in ("<|user|>", "<|assistant|>", "<|end|>")]
 
 dev = "cuda" if torch.cuda.is_available() else "cpu"
-ck = torch.load(model_path, map_location=dev)
-chat_model = GPT(Cfg(**ck["cfg"])).to(dev)
-chat_model.load_state_dict(ck["model"])
+
+# --- экономная загрузка: без двойного выделения памяти ---
+# mmap=True не грузит файл в RAM целиком, а модель создаётся на "meta"
+# устройстве (без реального выделения под случайные веса), и state_dict
+# подставляется напрямую (assign=True), а не копируется поверх.
+ck = torch.load(model_path, map_location="cpu", mmap=True, weights_only=False)
+cfg = Cfg(**ck["cfg"])
+
+with torch.device("meta"):
+    chat_model = GPT(cfg)
+
+chat_model.load_state_dict(ck["model"], assign=True, strict=False)
+
+# rope-буферы (persistent=False) не входят в state_dict и остались "meta" —
+# пересчитываем их заново на реальном устройстве
+cos, sin = rope_cache(cfg.ctx, cfg.d // cfg.heads)
+chat_model.cos = cos.to(dev)
+chat_model.sin = sin.to(dev)
+
+chat_model = chat_model.to(dev).to(torch.bfloat16)
 chat_model.eval()
+
+del ck
+gc.collect()
+
 ctx = chat_model.c.ctx
 
 sys_ids = (
