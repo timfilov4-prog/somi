@@ -12,11 +12,13 @@ from huggingface_hub import hf_hub_download
 from model import Cfg, GPT, generate, rope_cache
 
 REPO_ID = "Aman8668643/Somi"
-TEMP, TOP_K, MAX_NEW, REP = 0.7, 40, 120, 1.15
+TEMP, TOP_K, MAX_NEW, REP = 0.7, 40, 80, 1.15
 SYSTEM_PROMPT = "Ты дружелюбный и полезный ИИ-помощник."
 
-# меньше потоков — меньше памяти на thread-pool'ы BLAS, на free-тире это заметно
-torch.set_num_threads(1)
+# 2 потока вместо 1: немного памяти на thread-pool отдаём ради заметно
+# более быстрой генерации (один поток был слишком медленным и упирался
+# в таймауты клиентов на длинных ответах)
+torch.set_num_threads(2)
 
 app = FastAPI()
 
